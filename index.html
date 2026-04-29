@@ -1,0 +1,807 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+  <title>高速 区間比較</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+  <style>
+    :root {
+      --blue: #007AFF;
+      --green: #34C759;
+      --orange: #FF9500;
+      --red: #FF3B30;
+      --bg: #F2F2F7;
+      --card: #FFFFFF;
+      --text2: #8E8E93;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Hiragino Sans', 'Yu Gothic', sans-serif;
+      background: var(--bg);
+      height: 100dvh;
+      overflow: hidden;
+    }
+
+    /* ===== MAP ===== */
+    #map {
+      position: fixed; top: 0; left: 0; right: 0;
+      height: 45dvh;
+      z-index: 1;
+    }
+
+    /* ===== PANEL ===== */
+    #panel {
+      position: fixed;
+      bottom: 0; left: 0; right: 0;
+      height: 60dvh;
+      background: white;
+      border-radius: 22px 22px 0 0;
+      box-shadow: 0 -4px 24px rgba(0,0,0,0.12);
+      z-index: 10;
+      display: flex;
+      flex-direction: column;
+    }
+    .panel-handle {
+      width: 36px; height: 5px;
+      background: #C7C7CC;
+      border-radius: 3px;
+      margin: 10px auto 0;
+      flex-shrink: 0;
+    }
+    #panel-scroll {
+      flex: 1;
+      overflow-y: auto;
+      -webkit-overflow-scrolling: touch;
+      padding: 14px 16px;
+      padding-bottom: calc(16px + env(safe-area-inset-bottom));
+    }
+
+    /* ===== INPUTS ===== */
+    .input-row {
+      display: flex; align-items: center;
+      background: var(--bg);
+      border-radius: 12px;
+      padding: 13px 14px;
+      margin-bottom: 8px;
+      gap: 10px;
+    }
+    .dot { width: 12px; height: 12px; border-radius: 50%; flex-shrink: 0; }
+    .dot.green { background: var(--green); }
+    .dot.red   { background: var(--red); }
+    .input-row input {
+      flex: 1; border: none; background: none;
+      font-size: 16px; outline: none; color: #000;
+    }
+    .input-row input::placeholder { color: var(--text2); }
+    .clear-btn {
+      background: none; border: none;
+      color: var(--text2); font-size: 18px;
+      cursor: pointer; padding: 0 2px;
+      line-height: 1;
+    }
+
+    /* ===== BUTTON ===== */
+    .btn {
+      width: 100%; padding: 15px;
+      background: var(--blue); color: white;
+      border: none; border-radius: 14px;
+      font-size: 17px; font-weight: 600;
+      cursor: pointer; transition: opacity 0.15s;
+    }
+    .btn:active { opacity: 0.75; }
+    .btn:disabled { background: #C7C7CC; }
+
+    /* ===== LOADING ===== */
+    .loading {
+      text-align: center; padding: 36px 20px;
+      color: var(--text2); font-size: 15px;
+    }
+    .spinner {
+      display: inline-block;
+      width: 28px; height: 28px;
+      border: 3px solid #E5E5EA;
+      border-top-color: var(--blue);
+      border-radius: 50%;
+      animation: spin 0.7s linear infinite;
+      margin-bottom: 12px;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    /* ===== ERROR ===== */
+    .error {
+      background: #FFECEC;
+      border-radius: 12px;
+      padding: 13px 14px;
+      color: var(--red);
+      font-size: 14px;
+      margin-bottom: 12px;
+    }
+
+    /* ===== SUMMARY BAR ===== */
+    .summary-bar {
+      display: flex;
+      background: var(--blue);
+      border-radius: 14px;
+      padding: 14px;
+      margin-bottom: 16px;
+      gap: 4px;
+    }
+    .sum-item { flex: 1; text-align: center; }
+    .sum-label { font-size: 11px; color: rgba(255,255,255,0.75); margin-bottom: 3px; }
+    .sum-value { font-size: 19px; font-weight: 700; color: white; }
+    .sum-unit  { font-size: 11px; color: rgba(255,255,255,0.85); }
+    .sum-divider { width: 1px; background: rgba(255,255,255,0.25); margin: 4px 0; }
+
+    /* ===== SECTION HEADER ===== */
+    .section-header {
+      font-size: 12px; font-weight: 600;
+      color: var(--text2); letter-spacing: 0.8px;
+      text-transform: uppercase;
+      margin: 16px 0 8px;
+    }
+
+    /* ===== IC SECTION CARD ===== */
+    .ic-card {
+      background: var(--bg);
+      border-radius: 14px;
+      padding: 14px;
+      margin-bottom: 8px;
+    }
+    .ic-card-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .ic-path { flex: 1; min-width: 0; }
+    .ic-name {
+      font-size: 14px; font-weight: 600;
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    }
+    .ic-arrow { font-size: 11px; color: var(--text2); margin: 2px 0; }
+    .ic-badge {
+      display: inline-block;
+      font-size: 10px; font-weight: 600;
+      padding: 2px 8px; border-radius: 8px;
+      margin-top: 4px;
+    }
+    .badge-highway { background: #E3F0FF; color: var(--blue); }
+    .badge-local   { background: #FFF0D9; color: var(--orange); }
+
+    .ic-stats { text-align: right; flex-shrink: 0; }
+    .ic-time { font-size: 15px; font-weight: 700; color: #000; }
+    .ic-time.local { color: var(--orange); }
+    .ic-toll { font-size: 12px; color: var(--text2); margin-top: 2px; }
+    .ic-diff {
+      font-size: 11px; color: var(--green);
+      margin-top: 2px; font-weight: 600;
+    }
+
+    /* Toggle */
+    .toggle { position: relative; display: inline-block; width: 51px; height: 31px; flex-shrink: 0; }
+    .toggle input { opacity: 0; width: 0; height: 0; }
+    .track {
+      position: absolute; inset: 0;
+      background: #E5E5EA;
+      border-radius: 31px; transition: background 0.25s;
+    }
+    .thumb {
+      position: absolute;
+      width: 27px; height: 27px;
+      left: 2px; bottom: 2px;
+      background: white; border-radius: 50%;
+      box-shadow: 0 1px 4px rgba(0,0,0,0.3);
+      transition: transform 0.25s;
+    }
+    .toggle input:checked ~ .track { background: var(--green); }
+    .toggle input:checked ~ .thumb { transform: translateX(20px); }
+    .toggle-label { font-size: 10px; color: var(--text2); text-align: center; margin-top: 2px; }
+
+    /* ===== COMPARISON TABLE ===== */
+    .comp-card {
+      border-radius: 14px;
+      overflow: hidden;
+      margin-bottom: 4px;
+      border: 1px solid #E5E5EA;
+    }
+    .comp-row {
+      display: flex;
+      align-items: center;
+      padding: 13px 14px;
+      border-bottom: 1px solid #F2F2F7;
+      gap: 10px;
+    }
+    .comp-row:last-child { border-bottom: none; }
+    .comp-row.fastest { background: #EAF7EE; }
+    .comp-row.cheapest { background: #FFF4E5; }
+
+    .comp-label { flex: 1; }
+    .comp-name { font-size: 14px; font-weight: 600; }
+    .comp-desc { font-size: 11px; color: var(--text2); margin-top: 2px; }
+
+    .comp-pill {
+      font-size: 10px; font-weight: 600;
+      padding: 2px 7px; border-radius: 8px;
+      color: white; margin-left: 5px;
+      vertical-align: middle;
+    }
+    .pill-fast  { background: var(--green); }
+    .pill-cheap { background: var(--orange); }
+
+    .comp-values { text-align: right; flex-shrink: 0; }
+    .comp-time { font-size: 16px; font-weight: 700; }
+    .comp-toll { font-size: 13px; color: var(--orange); margin-top: 2px; }
+    .comp-saving { font-size: 11px; color: var(--green); font-weight: 600; margin-top: 1px; }
+
+    .note {
+      font-size: 11px; color: var(--text2);
+      text-align: center;
+      padding: 12px 0 4px;
+    }
+
+    /* ===== BACK BUTTON ===== */
+    .btn-back {
+      background: none; border: none;
+      color: var(--blue); font-size: 15px;
+      cursor: pointer; padding: 0;
+      display: flex; align-items: center; gap: 4px;
+      margin-bottom: 12px;
+    }
+  </style>
+</head>
+<body>
+
+<div id="map"></div>
+
+<div id="panel">
+  <div class="panel-handle"></div>
+  <div id="panel-scroll">
+
+    <!-- SEARCH VIEW -->
+    <div id="view-search">
+      <div class="input-row">
+        <div class="dot green"></div>
+        <input id="inp-origin" type="text" placeholder="出発地（例：大阪駅）" autocomplete="off" autocorrect="off">
+        <button class="clear-btn" onclick="clearInput('inp-origin')">×</button>
+      </div>
+      <div class="input-row">
+        <div class="dot red"></div>
+        <input id="inp-dest" type="text" placeholder="目的地（例：尾道IC）" autocomplete="off" autocorrect="off">
+        <button class="clear-btn" onclick="clearInput('inp-dest')">×</button>
+      </div>
+      <button class="btn" id="btn-search" onclick="doSearch()">経路を検索</button>
+      <div id="search-error"></div>
+    </div>
+
+    <!-- RESULT VIEW -->
+    <div id="view-result" hidden>
+      <button class="btn-back" onclick="backToSearch()">← 検索に戻る</button>
+      <div id="result-content"></div>
+    </div>
+
+  </div>
+</div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+
+// ─── MAP SETUP ────────────────────────────────────────────────────────────────
+const map = L.map('map', { center: [34.9, 135.5], zoom: 7, zoomControl: false });
+L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+  attribution: '© OpenStreetMap contributors', maxZoom: 19
+}).addTo(map);
+L.control.zoom({ position: 'topright' }).addTo(map);
+
+let mapLayers = [];
+function clearMapLayers() { mapLayers.forEach(l => map.removeLayer(l)); mapLayers = []; }
+function addLayer(layer) { layer.addTo(map); mapLayers.push(layer); return layer; }
+
+// ─── HELPERS ─────────────────────────────────────────────────────────────────
+function haversine(lat1, lon1, lat2, lon2) {
+  const R = 6371000;
+  const dLat = (lat2 - lat1) * Math.PI / 180;
+  const dLon = (lon2 - lon1) * Math.PI / 180;
+  const a = Math.sin(dLat/2)**2 + Math.cos(lat1*Math.PI/180)*Math.cos(lat2*Math.PI/180)*Math.sin(dLon/2)**2;
+  return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1-a));
+}
+
+function closestIdx(pt, line) {
+  let minD = Infinity, idx = 0;
+  line.forEach(([la, lo], i) => {
+    const d = haversine(pt[0], pt[1], la, lo);
+    if (d < minD) { minD = d; idx = i; }
+  });
+  return idx;
+}
+
+function distAlongRoute(i1, i2, geom) {
+  let d = 0;
+  for (let i = i1; i < i2; i++)
+    d += haversine(geom[i][0], geom[i][1], geom[i+1][0], geom[i+1][1]);
+  return d;
+}
+
+function ptToSegDist([plat, plon], [alat, alon], [blat, blon]) {
+  const dx = blon - alon, dy = blat - alat;
+  if (dx === 0 && dy === 0) return haversine(plat, plon, alat, alon);
+  const t = Math.max(0, Math.min(1, ((plon-alon)*dx + (plat-alat)*dy)/(dx*dx+dy*dy)));
+  return haversine(plat, plon, alat + t*dy, alon + t*dx);
+}
+
+function nearRoute(pt, geom, maxM) {
+  return geom.some((p, i) => {
+    if (i === geom.length - 1) return haversine(pt[0],pt[1],p[0],p[1]) < maxM;
+    return ptToSegDist(pt, geom[i], geom[i+1]) < maxM;
+  });
+}
+
+function fmtTime(sec) {
+  const h = Math.floor(sec / 3600), m = Math.round((sec % 3600) / 60);
+  return h > 0 ? `${h}時間${m}分` : `${m}分`;
+}
+function fmtYen(y) { return `¥${Math.round(y).toLocaleString()}`; }
+function clearInput(id) { document.getElementById(id).value = ''; }
+
+// ETC 普通車: NEXCO3社 基本料金 ≈ 29.52円/km
+// 最低料金 ≈ 150円
+function calcToll(distM) {
+  if (distM < 100) return 0;
+  return Math.max(150, Math.round(distM / 1000 * 29.52));
+}
+
+// ─── GEOCODE (Nominatim) ──────────────────────────────────────────────────────
+async function geocode(q) {
+  const url = `https://nominatim.openstreetmap.org/search?format=json&limit=1&countrycodes=jp&q=${encodeURIComponent(q)}`;
+  const r = await fetch(url, { headers: { 'Accept-Language': 'ja,en' } });
+  const d = await r.json();
+  if (!d.length) throw new Error(`「${q}」の場所が見つかりません`);
+  return { lat: +d[0].lat, lon: +d[0].lon, name: d[0].display_name.split('、')[0].split(',')[0] };
+}
+
+// ─── OSRM ROUTING ────────────────────────────────────────────────────────────
+async function getHighwayRoute(o, d) {
+  const url = `https://router.project-osrm.org/route/v1/driving/${o.lon},${o.lat};${d.lon},${d.lat}?overview=full&geometries=geojson`;
+  const r = await fetch(url);
+  const data = await r.json();
+  if (data.code !== 'Ok') throw new Error('経路を計算できませんでした');
+  const route = data.routes[0];
+  return {
+    duration: route.duration,
+    distance: route.distance,
+    geometry: route.geometry.coordinates.map(([lo, la]) => [la, lo])
+  };
+}
+
+// ─── LOCAL ROAD ROUTING (Valhalla) ───────────────────────────────────────────
+async function getLocalRoute(from, to) {
+  try {
+    const body = {
+      locations: [{ lon: from.lon, lat: from.lat }, { lon: to.lon, lat: to.lat }],
+      costing: 'auto',
+      costing_options: { auto: { use_highways: 0.05, use_tolls: 0.0 } }
+    };
+    const r = await fetch('https://valhalla1.openstreetmap.de/route', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body)
+    });
+    if (!r.ok) throw new Error('valhalla error');
+    const data = await r.json();
+    if (data.trip && data.trip.legs) {
+      const leg = data.trip.legs[0].summary;
+      return { duration: leg.time, distance: leg.length * 1000 };
+    }
+  } catch(e) { /* fall through */ }
+  // Fallback: estimate 40 km/h on local roads, 1.35 detour factor
+  const dist = haversine(from.lat, from.lon, to.lat, to.lon) * 1.35;
+  return { duration: dist / (40/3.6), distance: dist };
+}
+
+// ─── IC DETECTION (Overpass) ─────────────────────────────────────────────────
+async function getICs(geom) {
+  const lats = geom.map(p => p[0]), lons = geom.map(p => p[1]);
+  const pad = 0.15;
+  const bbox = `${Math.min(...lats)-pad},${Math.min(...lons)-pad},${Math.max(...lats)+pad},${Math.max(...lons)+pad}`;
+
+  const query = `[out:json][timeout:20];node["highway"="motorway_junction"]["name"](${bbox});out body;`;
+  const r = await fetch('https://overpass-api.de/api/interpreter', { method: 'POST', body: query });
+  const data = await r.json();
+
+  // Keep only ICs close to the route
+  let ics = (data.elements || [])
+    .map(el => ({
+      id: el.id,
+      lat: el.lat,
+      lon: el.lon,
+      name: el.tags['name:ja'] || el.tags.name || `IC ${el.id}`,
+      idx: closestIdx([el.lat, el.lon], geom)
+    }))
+    .filter(ic => nearRoute([ic.lat, ic.lon], geom, 1500));
+
+  // Sort by position along route
+  ics.sort((a, b) => a.idx - b.idx);
+
+  // Deduplicate: remove ICs within 4km of each other (keep first)
+  const deduped = [];
+  for (const ic of ics) {
+    if (!deduped.some(r => haversine(r.lat, r.lon, ic.lat, ic.lon) < 4000))
+      deduped.push(ic);
+  }
+
+  return deduped;
+}
+
+// ─── STATE ────────────────────────────────────────────────────────────────────
+let state = {
+  origin: null, dest: null,
+  route: null, // { duration, distance, geometry }
+  ics: [],     // [{ id, lat, lon, name, idx }]
+  sections: [] // [{ from, to, dist, hwTime, useLocal, localTime }]
+};
+
+// ─── BUILD SECTIONS ───────────────────────────────────────────────────────────
+function buildSections() {
+  const { ics, route, origin, dest } = state;
+  const geom = route.geometry;
+
+  // Anchor points: origin → ICs → dest
+  const anchors = [
+    { id:'_origin', lat: origin.lat, lon: origin.lon, name: origin.name, idx: 0 },
+    ...ics,
+    { id:'_dest', lat: dest.lat, lon: dest.lon, name: dest.name, idx: geom.length - 1 }
+  ];
+
+  const sections = [];
+  for (let i = 0; i < anchors.length - 1; i++) {
+    const from = anchors[i], to = anchors[i+1];
+    const i1 = Math.min(from.idx, geom.length-1);
+    const i2 = Math.min(to.idx, geom.length-1);
+    const dist = distAlongRoute(Math.min(i1,i2), Math.max(i1,i2), geom);
+    // Time: proportional from total route
+    const hwTime = dist / route.distance * route.duration;
+
+    // Only highway sections (between ICs, not origin→first IC or last IC→dest) are toggleable
+    const isHighwaySection = from.id !== '_origin' && to.id !== '_dest'
+      || (from.id === '_origin' && ics.length === 0); // no ICs: whole route toggleable
+    // Actually: all IC-to-IC sections are toggleable
+    // origin→firstIC and lastIC→dest are access roads (not toggled)
+    const toggleable = !(from.id === '_origin' && ics.length > 0)
+                    && !(to.id === '_dest' && ics.length > 0);
+
+    sections.push({ from, to, dist, hwTime, useLocal: false, localTime: null, toggleable });
+  }
+  return sections;
+}
+
+// ─── RENDER ───────────────────────────────────────────────────────────────────
+function renderResults() {
+  const { sections, route } = state;
+
+  // Calculate current trip totals
+  let totalTime = 0;
+  let totalToll = 0;
+  let totalSaved = 0;
+
+  for (const s of sections) {
+    if (!s.toggleable || !s.useLocal) {
+      totalTime += s.hwTime;
+      if (s.toggleable) totalToll += calcToll(s.dist);
+    } else {
+      totalTime += (s.localTime ?? s.hwTime * 2.2);
+      totalSaved += calcToll(s.dist);
+    }
+    // Access road portions (non-toggleable) don't have tolls
+  }
+
+  const fullToll = sections.filter(s=>s.toggleable).reduce((a,s)=>a+calcToll(s.dist),0);
+
+  // ── Summary bar
+  let html = `
+    <div class="summary-bar">
+      <div class="sum-item">
+        <div class="sum-label">所要時間</div>
+        <div class="sum-value">${fmtTime(totalTime)}</div>
+      </div>
+      <div class="sum-divider"></div>
+      <div class="sum-item">
+        <div class="sum-label">高速料金(ETC)</div>
+        <div class="sum-value">${fmtYen(totalToll)}</div>
+      </div>
+      ${totalSaved > 0 ? `
+      <div class="sum-divider"></div>
+      <div class="sum-item">
+        <div class="sum-label">節約中</div>
+        <div class="sum-value" style="color:#FFD60A">${fmtYen(totalSaved)}</div>
+      </div>` : ''}
+    </div>
+  `;
+
+  // ── IC section toggles
+  const toggleable = sections.filter(s => s.toggleable);
+  if (toggleable.length > 0) {
+    html += `<div class="section-header">区間ごとに選択（下道に切替）</div>`;
+
+    for (const s of toggleable) {
+      const i = sections.indexOf(s);
+      const toll = calcToll(s.dist);
+      const localT = s.localTime ?? s.hwTime * 2.2;
+      const extraMin = Math.round((localT - s.hwTime) / 60);
+      const hwLabel = fmtTime(s.hwTime);
+      const locLabel = s.localTime ? fmtTime(s.localTime) : `約${fmtTime(s.hwTime*2.2)}`;
+
+      html += `
+        <div class="ic-card">
+          <div class="ic-card-row">
+            <div class="ic-path">
+              <div class="ic-name">🟢 ${s.from.name}</div>
+              <div class="ic-arrow">↓</div>
+              <div class="ic-name">🔴 ${s.to.name}</div>
+              <span class="ic-badge ${s.useLocal ? 'badge-local' : 'badge-highway'}">
+                ${s.useLocal ? `下道 +${extraMin}分` : '高速'}
+              </span>
+            </div>
+
+            <div class="ic-stats">
+              <div class="ic-time ${s.useLocal ? 'local' : ''}">${s.useLocal ? locLabel : hwLabel}</div>
+              <div class="ic-toll">${s.useLocal ? `節約 ${fmtYen(toll)}` : fmtYen(toll)}</div>
+              ${s.useLocal ? `<div class="ic-diff">+${extraMin}分余分</div>` : ''}
+            </div>
+
+            <div>
+              <label class="toggle">
+                <input type="checkbox" ${s.useLocal ? 'checked' : ''}
+                  onchange="onToggle(${i}, this.checked)">
+                <span class="track"></span>
+                <span class="thumb"></span>
+              </label>
+              <div class="toggle-label">${s.useLocal ? '下道' : '高速'}</div>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+  }
+
+  // ── Comparison scenarios
+  const scenarios = buildScenarios(sections, fullToll);
+  html += `<div class="section-header" style="margin-top:18px">シナリオ比較</div>`;
+  html += `<div class="comp-card">`;
+  scenarios.forEach((sc, i) => {
+    const fastest  = i === 0;
+    const cheapest = i === scenarios.length - 1;
+    const rowClass = fastest ? 'comp-row fastest' : cheapest ? 'comp-row cheapest' : 'comp-row';
+    html += `
+      <div class="${rowClass}">
+        <div class="comp-label">
+          <div class="comp-name">
+            ${sc.name}
+            ${fastest  ? '<span class="comp-pill pill-fast">最速</span>' : ''}
+            ${cheapest ? '<span class="comp-pill pill-cheap">最安</span>' : ''}
+          </div>
+          <div class="comp-desc">${sc.desc}</div>
+        </div>
+        <div class="comp-values">
+          <div class="comp-time">${fmtTime(sc.time)}</div>
+          <div class="comp-toll">${fmtYen(sc.toll)}</div>
+          ${sc.saving > 0 ? `<div class="comp-saving">-${fmtYen(sc.saving)} 節約</div>` : ''}
+        </div>
+      </div>
+    `;
+  });
+  html += `</div>`;
+  html += `<p class="note">※ ETC普通車の目安料金です。実際の料金は割引等で変わります</p>`;
+
+  document.getElementById('result-content').innerHTML = html;
+}
+
+// ─── SCENARIOS ────────────────────────────────────────────────────────────────
+function buildScenarios(sections, fullToll) {
+  const toggleable = sections.filter(s => s.toggleable);
+  if (!toggleable.length) return [];
+
+  const baseTime = sections.reduce((a,s) => a + s.hwTime, 0);
+
+  // Scenario: full highway
+  const scenarios = [{
+    name: '全線 高速',
+    desc: '高速道路をフル活用（最速）',
+    time: baseTime,
+    toll: fullToll,
+    saving: 0
+  }];
+
+  // Each toggleable section skipped individually
+  for (const s of toggleable) {
+    const toll = calcToll(s.dist);
+    const localT = s.localTime ?? s.hwTime * 2.2;
+    const extraTime = localT - s.hwTime;
+    const newTime = baseTime + extraTime;
+    const newToll = fullToll - toll;
+
+    if (toll >= 200) {
+      scenarios.push({
+        name: `${s.from.name}〜${s.to.name} を下道`,
+        desc: `+${Math.round(extraTime/60)}分かかるが ${fmtYen(toll)} 節約`,
+        time: newTime,
+        toll: newToll,
+        saving: toll
+      });
+    }
+  }
+
+  // Skip last 2 sections (if multiple ICs)
+  if (toggleable.length >= 2) {
+    const last2 = toggleable.slice(-2);
+    const saved = last2.reduce((a,s) => a+calcToll(s.dist), 0);
+    const extraT = last2.reduce((a,s) => a+(s.localTime??s.hwTime*2.2)-s.hwTime, 0);
+    if (saved >= 300) {
+      scenarios.push({
+        name: `${last2[0].from.name} 以降を下道`,
+        desc: `手前のICで降りて一般道へ`,
+        time: baseTime + extraT,
+        toll: fullToll - saved,
+        saving: saved
+      });
+    }
+  }
+
+  // Full local road
+  const noHwTime = sections.reduce((a,s) => {
+    if (!s.toggleable) return a + s.hwTime;
+    return a + (s.localTime ?? s.hwTime * 2.2);
+  }, 0);
+  scenarios.push({
+    name: '全線 下道',
+    desc: '高速道路を一切使わない',
+    time: noHwTime,
+    toll: 0,
+    saving: fullToll
+  });
+
+  // Sort by time (fastest first), dedup similar ones
+  scenarios.sort((a, b) => a.time - b.time);
+
+  // Remove near-duplicates (within 2min and 100yen)
+  const deduped = [scenarios[0]];
+  for (let i = 1; i < scenarios.length; i++) {
+    const prev = deduped[deduped.length-1];
+    const cur  = scenarios[i];
+    if (Math.abs(cur.time - prev.time) > 120 || Math.abs(cur.toll - prev.toll) > 100)
+      deduped.push(cur);
+  }
+
+  return deduped;
+}
+
+// ─── TOGGLE HANDLER ───────────────────────────────────────────────────────────
+async function onToggle(idx, useLocal) {
+  const s = state.sections[idx];
+  s.useLocal = useLocal;
+
+  if (useLocal && s.localTime === null) {
+    // Show a quick loading state
+    document.getElementById('result-content').innerHTML =
+      `<div class="loading"><div class="spinner"></div><div>下道の時間を計算中...</div></div>`;
+    try {
+      const res = await getLocalRoute(
+        { lat: s.from.lat, lon: s.from.lon },
+        { lat: s.to.lat,   lon: s.to.lon }
+      );
+      s.localTime = res.duration;
+    } catch(e) {
+      s.localTime = s.hwTime * 2.2; // fallback
+    }
+  }
+
+  updateMapColors();
+  renderResults();
+}
+
+// ─── MAP COLORING ─────────────────────────────────────────────────────────────
+function updateMapColors() {
+  // Redraw route segments by section (highway=blue, local=orange)
+  clearMapLayers();
+
+  const geom = state.route.geometry;
+
+  for (const s of state.sections) {
+    const i1 = Math.min(s.from.idx ?? 0, geom.length-1);
+    const i2 = Math.min(s.to.idx ?? geom.length-1, geom.length-1);
+    const seg = geom.slice(Math.min(i1,i2), Math.max(i1,i2)+1);
+    const color = s.useLocal ? '#FF9500' : '#007AFF';
+    addLayer(L.polyline(seg, { color, weight: 5, opacity: 0.85 }));
+  }
+
+  // IC markers
+  for (const ic of state.ics) {
+    const marker = addLayer(L.circleMarker([ic.lat, ic.lon], {
+      radius: 6, fillColor: '#FF9500', color: 'white', weight: 2, fillOpacity: 1
+    }));
+    marker.bindTooltip(ic.name, { permanent: false, direction: 'top' });
+  }
+
+  // Origin / Dest
+  addLayer(L.circleMarker([state.origin.lat, state.origin.lon],
+    { radius: 8, fillColor: '#34C759', color: 'white', weight: 2, fillOpacity: 1 }
+  )).bindTooltip(state.origin.name);
+  addLayer(L.circleMarker([state.dest.lat, state.dest.lon],
+    { radius: 8, fillColor: '#FF3B30', color: 'white', weight: 2, fillOpacity: 1 }
+  )).bindTooltip(state.dest.name);
+}
+
+// ─── MAIN SEARCH ──────────────────────────────────────────────────────────────
+async function doSearch() {
+  const oq = document.getElementById('inp-origin').value.trim();
+  const dq = document.getElementById('inp-dest').value.trim();
+
+  if (!oq || !dq) {
+    document.getElementById('search-error').innerHTML =
+      `<div class="error" style="margin-top:10px">出発地と目的地を入力してください</div>`;
+    return;
+  }
+  document.getElementById('search-error').innerHTML = '';
+
+  const btn = document.getElementById('btn-search');
+  btn.disabled = true;
+  clearMapLayers();
+
+  // Switch to result view with loading
+  document.getElementById('view-search').hidden = true;
+  document.getElementById('view-result').hidden = false;
+  document.getElementById('result-content').innerHTML =
+    `<div class="loading"><div class="spinner"></div><div>経路を検索中...</div></div>`;
+
+  try {
+    // 1. Geocode
+    const [origin, dest] = await Promise.all([geocode(oq), geocode(dq)]);
+    state.origin = origin;
+    state.dest = dest;
+
+    // 2. Highway route
+    document.getElementById('result-content').innerHTML =
+      `<div class="loading"><div class="spinner"></div><div>高速道路の経路を計算中...</div></div>`;
+    state.route = await getHighwayRoute(origin, dest);
+
+    // 3. Find ICs
+    document.getElementById('result-content').innerHTML =
+      `<div class="loading"><div class="spinner"></div><div>インターチェンジを探しています...<br><small>（少し時間がかかります）</small></div></div>`;
+    state.ics = await getICs(state.route.geometry);
+
+    // 4. Build sections
+    state.sections = buildSections();
+
+    // 5. Draw map
+    updateMapColors();
+    map.fitBounds(L.latLngBounds(state.route.geometry), { padding: [40, 40] });
+
+    // 6. Render
+    renderResults();
+
+  } catch(e) {
+    document.getElementById('result-content').innerHTML =
+      `<div class="error">⚠️ ${e.message || 'エラーが発生しました'}</div>
+       <button class="btn" style="margin-top:12px" onclick="backToSearch()">戻って再検索</button>`;
+    console.error(e);
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+function backToSearch() {
+  document.getElementById('view-result').hidden = true;
+  document.getElementById('view-search').hidden = false;
+  state = { origin:null, dest:null, route:null, ics:[], sections:[] };
+  clearMapLayers();
+}
+
+// Enter key support
+document.getElementById('inp-origin').addEventListener('keydown', e => {
+  if (e.key === 'Enter') document.getElementById('inp-dest').focus();
+});
+document.getElementById('inp-dest').addEventListener('keydown', e => {
+  if (e.key === 'Enter') doSearch();
+});
+
+</script>
+</body>
+</html>
